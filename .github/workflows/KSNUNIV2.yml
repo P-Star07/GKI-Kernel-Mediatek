@@ -242,9 +242,8 @@ jobs:
           else
             cat >> $DEFCONFIG <<EOF
           # --- Kprobes Hook Method ---
-          # Enable Kprobes Hook
-          CONFIG_KSU_KPROBES_HOOK=y
-          # Enable Kprobes functionality in kernel (required by KSU)
+          # NOTE: KSU Kprobes Hook is now built-in and doesn't need CONFIG_KSU_KPROBES_HOOK=y
+          # However, it still requires the kernel's Kprobes subsystem to be enabled.
           CONFIG_KPROBES=y
           CONFIG_KPROBE_EVENTS=y
           # Disable SUSFS and Manual Hook for Kprobes
