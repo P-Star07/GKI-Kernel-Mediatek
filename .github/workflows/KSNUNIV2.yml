@@ -211,6 +211,9 @@ jobs:
           CONFIG_KPM=n
           CONFIG_KSU_SUSFS_SUS_SU=n
           CONFIG_KSU_SYSCALL_HOOK=n
+          # Kprobes is now a hard dependency for KSU-Next, regardless of hook method.
+          CONFIG_KPROBES=y
+          CONFIG_KPROBE_EVENTS=y
           EOF
           
           if [ "$HOOK_METHOD" = "susfs" ]; then
@@ -243,9 +246,7 @@ jobs:
             cat >> $DEFCONFIG <<EOF
           # --- Kprobes Hook Method ---
           # NOTE: KSU Kprobes Hook is now built-in and doesn't need CONFIG_KSU_KPROBES_HOOK=y
-          # However, it still requires the kernel's Kprobes subsystem to be enabled.
-          CONFIG_KPROBES=y
-          CONFIG_KPROBE_EVENTS=y
+          # Kprobes is already enabled in the base config.
           # Disable SUSFS and Manual Hook for Kprobes
           CONFIG_KSU_SUSFS=n
           CONFIG_KSU_MANUAL_HOOK=n
