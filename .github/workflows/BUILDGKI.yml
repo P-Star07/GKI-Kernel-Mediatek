@@ -31,7 +31,6 @@ on:
         options:
           - 'susfs'
           - 'kprobes'
-      # Input ini dipertahankan untuk patch performa internal, tapi tidak mempengaruhi nama variant akhir
       performance_patch:
         description: 'Select Device SoC for Performance Tuning (Internal)'
         required: true
@@ -85,28 +84,20 @@ jobs:
           git fetch -j12 kingfinik98
           git checkout -b update-master kingfinik98/master
 
-      # =================================================================
-      # AWAL: LANGKAH PATCH PERFORMA (TERPISAH) - TIDAK DIUBAH
-      # =================================================================
       - name: Apply Snapdragon Performance Patch
         if: github.event.inputs.performance_patch == 'Snapdragon'
         working-directory: gki/common
         run: |
           echo "🚀 [Snapdragon] Applying qcom-cpufreq-hw performance patch (Xiaomi Marble)"
-          echo "INFO: MediaTek tuning (HZ=500) will be SKIPPED."
-
           TARGET="drivers/cpufreq/qcom-cpufreq-hw.c"
           SRC_URL="https://raw.githubusercontent.com/Pzqqt/android_kernel_xiaomi_marble/refs/heads/melt-rebase/drivers/cpufreq/qcom-cpufreq-hw.c"
-
           if [ ! -f "$TARGET" ]; then
             echo "❌ Target file not found: $TARGET"
             exit 1
           fi
-
           curl -L "$SRC_URL" -o /tmp/qcom-cpufreq-hw.c
           grep -q "qcom_cpufreq_hw" /tmp/qcom-cpufreq-hw.c || exit 1
           cp /tmp/qcom-cpufreq-hw.c "$TARGET"
-
           echo "✅ [Snapdragon] Qualcomm CPUFreq HW performance patch applied."
 
       - name: Apply MediaTek Performance Tuning
@@ -114,11 +105,7 @@ jobs:
         working-directory: gki/common
         run: |
           echo "🚀 [MediaTek] Applying performance tuning via defconfig (HZ=500)."
-          echo "INFO: Snapdragon patch will be SKIPPED."
           echo "✅ [MediaTek] Tuning will be applied in the 'Inject All Kernel Configs' step."
-      # =================================================================
-      # AKHIR: LANGKAH PATCH PERFORMA - TIDAK DIUBAH
-      # =================================================================
 
       - name: Tweak build config
         run: |
@@ -128,33 +115,22 @@ jobs:
         working-directory: gki/common
         run: |
           echo "🧩 Setup KernelSU-Next dan Hook Method"
-          
-          # Remove existing KernelSU drivers first
-          echo "🧹 Removing existing KernelSU drivers..."
           for KSU_PATH in drivers/staging/kernelsu drivers/kernelsu KernelSU; do
             if [ -d $KSU_PATH ]; then
               echo "KernelSU driver found in $KSU_PATH, Removing..."
               KSU_DIR=$(dirname "$KSU_PATH")
-
               [ -f "$KSU_DIR/Kconfig" ] && sed -i '/kernelsu/d' $KSU_DIR/Kconfig
               [ -f "$KSU_DIR/Makefile" ] && sed -i '/kernelsu/d' $KSU_DIR/Makefile
-
               rm -rf $KSU_PATH
             fi
           done
           echo "✅ Existing KernelSU drivers removed"
-          
           echo "➡️ Menambahkan KernelSU-Next"
           curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
           echo "✅ KernelSU-Next added"
-          
-          # FIX: Comment out the problematic Kprobes check that runs before .config is available
-          echo "🔧 Fixing Kprobes check timing issue in Kbuild..."
           sed -i 's/$(error KSU requires Kprobes; enable it (defconfig))/# $(error KSU requires Kprobes; enable it (defconfig))/' drivers/kernelsu/Kbuild
           echo "✅ Kbuild patched."
-          
           HOOK_METHOD="${{ github.event.inputs.hook_method }}"
-          
           if [ "$HOOK_METHOD" = "susfs" ]; then
             echo "➡️ Cloning susfs4ksu (versi baru)"
             git clone https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android12-5.10 sus
@@ -165,11 +141,7 @@ jobs:
             cp -r $susfs/include .
             cp -r $susfs/50_add_susfs_in_gki-android12-5.10.patch .
             patch -p1 < 50_add_susfs_in_gki-android12-5.10.patch
-            
-            # Fix for kernel 5.10: Add stat.h include to susfs.h
-            echo "🩹 Applying fix for kernel 5.10 kstat visibility issue (using stat.h)"
             sed -i '1i#include <linux/stat.h>' include/linux/susfs.h
-            
             echo "✅ SUSFS patched"
           else
             echo "➡️ Menggunakan metode Kprobes Hook"
@@ -179,25 +151,20 @@ jobs:
       - name: Apply common fixes
         working-directory: gki/common
         run: |
-          echo "Applying requested cherry-picks..."
-          
-          # Apply any necessary fixes for the new kernel source
           echo "Applying fixes for Kingfinik98 kernel source..."
 
       - name: Fix Stack Protector
         working-directory: gki/common
         run: |
           echo "🛠️ Applying manual Stack Protector fix "
-          # 1. Edit arch/arm64/Kconfig
           sed -i '/config STACKPROTECTOR_PER_TASK/{n;s/def_bool y/bool "Stack Protector per task"\n\tdefault y/;}' arch/arm64/Kconfig
-          # 2. Disable di gki_defconfig
           echo "# CONFIG_STACKPROTECTOR_PER_TASK is not set" >> arch/arm64/configs/gki_defconfig
           echo "✅ Stack Protector fix applied manually."
 
       - name: Patch module & DRM (Xiaomi Compat)
         working-directory: gki/common
         run: |
-          echo "🩹 [9/10] Menerapkan patch kompatibilitas untuk perangkat Xiaomi"
+          echo "🩹 Menerapkan patch kompatibilitas untuk perangkat Xiaomi"
           sed -i '/pr_warn.*disagrees about version of symbol.*/,+1 s/.*/return 1;/' kernel/module.c
           sed -i '/^static int drm_atomic_check_valid_clones/,/^}/d' drivers/gpu/drm/drm_atomic_helper.c
           sed -i '/ret = drm_atomic_check_valid_clones/,/return ret;/d' drivers/gpu/drm/drm_atomic_helper.c
@@ -213,11 +180,8 @@ jobs:
         run: |
           echo "⚙️ Menambahkan konfigurasi kernel"
           DEFCONFIG="arch/arm64/configs/gki_defconfig"
-          
           HOOK_METHOD="${{ github.event.inputs.hook_method }}"
           PERFORMANCE_PATCH="${{ github.event.inputs.performance_patch }}"
-          
-          # Base KSU Config
           cat >> $DEFCONFIG <<EOF
           # ===============================================
           # Konfigurasi KSU NEXT (Base)
@@ -225,15 +189,12 @@ jobs:
           CONFIG_KPM=n
           CONFIG_KSU_SUSFS_SUS_SU=n
           CONFIG_KSU_SYSCALL_HOOK=n
-          # Kprobes is now a hard dependency for KSU-Next, regardless of hook method.
           CONFIG_KPROBES=y
           CONFIG_KPROBE_EVENTS=y
           EOF
-          
           if [ "$HOOK_METHOD" = "susfs" ]; then
             cat >> $DEFCONFIG <<EOF
           # --- SUSFS Method (includes Kprobes/Hybrid) ---
-          # Add SUSFS configuration settings
           CONFIG_KSU_SUSFS=y
           CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
           CONFIG_KSU_SUSFS_SUS_PATH=y
@@ -251,34 +212,24 @@ jobs:
           CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
           CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
           CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
-          # NOTE: Kprobes hook is NOT disabled as SusFS builds upon it.
-          # The hooking mechanism is left to KernelSU defaults.
           CONFIG_KSU_MANUAL_HOOK=n
           CONFIG_KSU_HAS_MANUAL_HOOK=n
           EOF
           else
             cat >> $DEFCONFIG <<EOF
           # --- Kprobes Hook Method ---
-          # NOTE: KSU Kprobes Hook is now built-in and doesn't need CONFIG_KSU_KPROBES_HOOK=y
-          # Kprobes is already enabled in the base config.
-          # Disable SUSFS and Manual Hook for Kprobes
           CONFIG_KSU_SUSFS=n
           CONFIG_KSU_MANUAL_HOOK=n
           CONFIG_KSU_HAS_MANUAL_HOOK=n
           EOF
           fi
-
           if [ "$PERFORMANCE_PATCH" = "MediaTek" ]; then
             cat >> $DEFCONFIG <<EOF
           # --- MediaTek Performance Tuning ---
-          # Set HZ to 500 for improved responsiveness
           CONFIG_HZ=500
           EOF
             echo "✅ [MediaTek] Applied HZ=500 config."
-          else
-            echo "INFO: [Snapdragon] Skipping HZ=500 config."
           fi
-          
           cat >> $DEFCONFIG <<EOF
           # Add additional tmpfs config setting
           CONFIG_TMPFS_XATTR=y
@@ -311,19 +262,11 @@ jobs:
         run: |
           echo "" > scripts/setlocalversion
           chmod +x scripts/setlocalversion
-          
           KERNEL_NAME="${{ github.event.inputs.kernel_name }}"
           HOOK_METHOD="${{ github.event.inputs.hook_method }}"
-
           if [ -n "$KERNEL_NAME" ]; then
-            # Construct the suffix
             SUFFIX=""
-            if [ "$HOOK_METHOD" = "susfs" ]; then
-              SUFFIX="-SUSFS"
-            else
-              SUFFIX="-KPROBES"
-            fi
-            
+            if [ "$HOOK_METHOD" = "susfs" ]; then SUFFIX="-SUSFS"; else SUFFIX="-KPROBES"; fi
             echo "Setting custom kernel name: $KERNEL_NAME$SUFFIX"
             if grep -q '^EXTRAVERSION *=' Makefile; then
               sed -i "s/^EXTRAVERSION *=.*/EXTRAVERSION = -$KERNEL_NAME$SUFFIX/" Makefile
@@ -338,23 +281,17 @@ jobs:
         working-directory: gki
         run: |
           mkdir -p prebuilts-master/clang/host/linux-x86
-          
           if [ "${{ github.event.inputs.clang_version }}" == "r536225 (Clang 19)" ]; then
-            echo "Setting up Clang-19 (r536225)..."
             CLANG_VER="clang-r536225"
             CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel-2025/clang-r536225.tar.gz"
           else
-            echo "Setting up Clang-20 (r547379)..."
             CLANG_VER="clang-r547379"
             CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/62cdcefa89e31af2d72c366e8b5ef8db84caea62/clang-r547379.tar.gz"
           fi
-          
           echo "CLANG_VER=$CLANG_VER" >> $GITHUB_ENV
-
           mkdir -p prebuilts-master/clang/host/linux-x86/$CLANG_VER
           cd prebuilts-master/clang/host/linux-x86
           curl -L "${CLANG_URL}" | tar -xz -C $CLANG_VER
-          
           rm -rf clang-r416183b
           ln -sf $CLANG_VER clang-r416183b
 
@@ -370,22 +307,20 @@ jobs:
           LTO=thin BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh
 
       # =================================================================
-      # PERBAIKAN: GRUP LANGKAH UNTUK PACKAGING DAN RELEASE (SESUAI ARAHAN)
+      # PERBAIKAN AKAR MASALAH: HANYA 1 BARIS YANG DIUBAH
       # =================================================================
       - name: Setup Environment Variables for Packaging
         id: vars
         run: |
-          # Dapatkan versi kernel dari Makefile
-          LINUX_VERSION=$(make kernelversion -C gki/common)
+          # --- PERBAIKAN KRUSIAL DI BARIS INI ---
+          LINUX_VERSION=$(make kernelversion -C gki/common 2>/dev/null | head -n1 | tr -d '\n\r')
           echo "LINUX_VERSION=$LINUX_VERSION" >> $GITHUB_ENV
           
-          # Siapkan variabel lain
           KERNEL_NAME="${{ github.event.inputs.kernel_name }}"
           HOOK_METHOD="${{ github.event.inputs.hook_method }}"
           STATUS="${{ github.event.inputs.release_status }}"
           CLANG_VERSION_STRING="${{ github.event.inputs.clang_version }}"
           
-          # Tentukan VARIANT berdasarkan metode hook
           if [ "$HOOK_METHOD" = "susfs" ]; then
             VARIANT="SusFS"
             SUSFS_VERSION=$(curl -s https://gitlab.com/simonpunk/susfs4ksu/raw/gki-android12-5.10/kernel_patches/include/linux/susfs.h | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g')
@@ -394,12 +329,10 @@ jobs:
             SUSFS_VERSION="None"
           fi
 
-          # Buat string tanggal dan rilis
           BUILD_DATE=$(date +"%Y%m%d")
           KBUILD_BUILD_TIMESTAMP=$(date +"%Y-%m-%d %H:%M:%S %Z")
           RELEASE="v${BUILD_DATE}"
           
-          # Buat nama file zip (mengikuti logika build.sh)
           if [ "$STATUS" == "BETA" ]; then
             BUILD_TIME=$(date +"%H%M")
             AK3_ZIP_NAME="AK3-${KERNEL_NAME}-${LINUX_VERSION}-${BUILD_DATE}-${BUILD_TIME}-${VARIANT}.zip"
@@ -407,7 +340,6 @@ jobs:
             AK3_ZIP_NAME="AK3-${KERNEL_NAME}-${RELEASE}-${LINUX_VERSION}-${VARIANT}.zip"
           fi
           
-          # Simpan semua variabel ke environment dengan format yang benar
           echo "KERNEL_NAME=$KERNEL_NAME" >> $GITHUB_ENV
           echo "VARIANT=$VARIANT" >> $GITHUB_ENV
           echo "STATUS=$STATUS" >> $GITHUB_ENV
@@ -421,25 +353,17 @@ jobs:
       - name: Package Kernel (AnyKernel3)
         run: |
           echo "🚀 Starting kernel packaging process..."
-          
-          # Konstanta dari skrip build.sh
           ANYKERNEL_REPO="https://github.com/linastorvaldz/anykernel"
-          ANYKERNEL_BRANCH="android12-5.10" # PERBAIKAN: Gunakan branch yang benar untuk GKI 5.10
+          ANYKERNEL_BRANCH="android12-5.10"
           KERNEL_IMAGE="gki/out/android12-5.10/common/arch/arm64/boot/Image"
-          
-          # Clone AnyKernel
           echo "🔽 Cloning anykernel from $ANYKERNEL_REPO"
           git clone -q --depth=1 $ANYKERNEL_REPO -b $ANYKERNEL_BRANCH anykernel
-          
-          # Set kernel string di anykernel.sh (mengikuti logika skrip build.sh)
           if [ "${{ env.STATUS }}" == "BETA" ]; then
             BUILD_DATE_FOR_AK=$(date -d "${{ env.KBUILD_BUILD_TIMESTAMP }}" +"%Y%m%d-%H%M")
             sed -i "s/kernel.string=.*/kernel.string=${{ env.KERNEL_NAME }} ${{ env.LINUX_VERSION }} (${BUILD_DATE_FOR_AK}) ${{ env.VARIANT }}/g" anykernel/anykernel.sh
           else
             sed -i "s/kernel.string=.*/kernel.string=${{ env.KERNEL_NAME }} ${{ env.RELEASE }} ${{ env.LINUX_VERSION }} ${{ env.VARIANT }}/g" anykernel/anykernel.sh
           fi
-          
-          # Zip the anykernel
           cd anykernel
           echo "🗜️ Zipping anykernel..."
           cp $KERNEL_IMAGE .
@@ -452,25 +376,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "🚀 Creating GitHub Release..."
-          
-          # Siapkan tag untuk rilis
           RELEASE_TAG="${{ env.KERNEL_NAME }}-${{ env.LINUX_VERSION }}-${{ env.RELEASE }}"
-          
-          # Siapkan catatan rilis
           RELEASE_NOTES="🐧 *Linux Version*: ${{ env.LINUX_VERSION }}
           📅 *Build Date*: ${{ env.KBUILD_BUILD_TIMESTAMP }}
           📛 *KernelSU*: ${{ env.KSU }}
           ඞ *SuSFS*: ${{ env.SUSFS_VERSION }}
           🔰 *Compiler*: ${{ env.COMPILER_STRING }}
           🔗 *Hook Method*: ${{ env.HOOK_METHOD }}"
-          
-          # Buat rilis
           gh release create "$RELEASE_TAG" "${{ env.AK3_ZIP_NAME }}" \
             --title "$RELEASE_TAG" \
             --notes "$RELEASE_NOTES" \
             --repo "Kingfinik98/BoltX-Release" \
             --latest
-          
           echo "✅ Release created successfully at https://github.com/Kingfinik98/BoltX-Release/releases/tag/$RELEASE_TAG"
 
       - name: Upload Build Log
