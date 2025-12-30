@@ -307,13 +307,13 @@ jobs:
           LTO=thin BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh
 
       # =================================================================
-      # PERBAIKAN AKAR MASALAH & GEJALA (FINAL)
+      # FIX PALING BENAR & PALING AMAN (1 BARIS)
       # =================================================================
       - name: Setup Environment Variables for Packaging
         id: vars
         run: |
-          # --- PERBAIKAN KRUSIAL #1: MEMBERSIHKAN OUTPUT `make kernelversion` ---
-          LINUX_VERSION=$(make kernelversion -C gki/common 2>/dev/null | head -n1 | tr -d '\n\r')
+          # --- FIX FINAL: GUNAKAN `make -s` ---
+          LINUX_VERSION=$(make -s kernelversion -C gki/common | tr -d '\n\r')
           echo "LINUX_VERSION=$LINUX_VERSION" >> $GITHUB_ENV
           
           KERNEL_NAME="${{ github.event.inputs.kernel_name }}"
@@ -360,10 +360,10 @@ jobs:
           git clone -q --depth=1 $ANYKERNEL_REPO -b $ANYKERNEL_BRANCH anykernel
           if [ "${{ env.STATUS }}" == "BETA" ]; then
             BUILD_DATE_FOR_AK=$(date -d "${{ env.KBUILD_BUILD_TIMESTAMP }}" +"%Y%m%d-%H%M")
-            # --- PERBAIKAN KRUSIAL #2: GANTI PEMISAH `sed` DARI `/` MENJADI `|` ---
+            # Perbaikan untuk `sed` agar aman dari karakter '/'
             sed -i "s|kernel.string=.*|kernel.string=${{ env.KERNEL_NAME }} ${{ env.LINUX_VERSION }} (${BUILD_DATE_FOR_AK}) ${{ env.VARIANT }}|g" anykernel/anykernel.sh
           else
-            # --- PERBAIKAN KRUSIAL #2: GANTI PEMISAH `sed` DARI `/` MENJADI `|` ---
+            # Perbaikan untuk `sed` agar aman dari karakter '/'
             sed -i "s|kernel.string=.*|kernel.string=${{ env.KERNEL_NAME }} ${{ env.RELEASE }} ${{ env.LINUX_VERSION }} ${{ env.VARIANT }}|g" anykernel/anykernel.sh
           fi
           cd anykernel
